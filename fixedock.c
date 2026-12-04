@@ -21,6 +21,8 @@
 #define LAUNCHCTL "/bin/launchctl"
 #endif
 
+extern char **environ;
+
 #define MAX_DISPLAYS 16
 #define ZONE 10             /* height of the blocked strip on other displays */
 #define MARKER 0xF17ED0C    /* tags our own synthetic mouse events */
@@ -448,7 +450,6 @@ static Paths paths(void)
 static int launchctl(const char *verb, const char *first, const char *second, bool quiet)
 {
     char *argv[] = {LAUNCHCTL, (char *)verb, (char *)first, (char *)second, NULL};
-    char *environment[] = {NULL};
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);
     if (quiet) {
@@ -457,7 +458,7 @@ static int launchctl(const char *verb, const char *first, const char *second, bo
     }
     pid_t pid;
     int status = -1;
-    if (posix_spawn(&pid, LAUNCHCTL, &actions, NULL, argv, environment) == 0 &&
+    if (posix_spawn(&pid, LAUNCHCTL, &actions, NULL, argv, environ) == 0 &&
         waitpid(pid, &status, 0) == pid)
         status = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
     posix_spawn_file_actions_destroy(&actions);
@@ -479,6 +480,14 @@ static void unload(void)
             return;
         usleep(100000);
     }
+    die("the LaunchAgent is still loaded");
+}
+
+/* As root there is no desktop session to load into, and files end up root-owned. */
+static void refuse_root(void)
+{
+    if (getuid() == 0)
+        die("run this without sudo");
 }
 
 static void make_dir(const char *path)
@@ -512,10 +521,15 @@ static void write_plist(const Paths *p)
     CFDictionaryRef dict = CFDictionaryCreate(NULL, keys, values, 8,
         &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
     CFDataRef data = CFPropertyListCreateData(NULL, dict, kCFPropertyListXMLFormat_v1_0, 0, NULL);
-    FILE *file = data ? fopen(p->plist, "wb") : NULL;
+    if (!data)
+        die("could not create the LaunchAgent plist");
+    FILE *file = fopen(p->plist, "wb");
     if (!file || fwrite(CFDataGetBytePtr(data), 1, CFDataGetLength(data), file) !=
-                     (size_t)CFDataGetLength(data) || fclose(file) != 0)
-        die("could not write the LaunchAgent plist");
+                     (size_t)CFDataGetLength(data) || fclose(file) != 0) {
+        fprintf(stderr, "fixedock: cannot write %s: %s\n", p->plist, strerror(errno));
+        fprintf(stderr, "Check who owns it: ls -ldeO \"%s\" \"%s\"\n", p->agents, p->plist);
+        exit(1);
+    }
     CFRelease(data);
     CFRelease(dict);
     CFRelease(argv);
@@ -525,6 +539,7 @@ static void write_plist(const Paths *p)
 
 static int install(void)
 {
+    refuse_root();
     Paths p = paths();
     char self[PATH_MAX], parent[PATH_MAX], domain[32];
     executable_path(self);
@@ -559,6 +574,7 @@ static int install(void)
 
 static int uninstall(void)
 {
+    refuse_root();
     Paths p = paths();
     unload();
     unlink(p.plist);
