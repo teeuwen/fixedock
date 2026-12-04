@@ -23,7 +23,6 @@
 
 #define MAX_DISPLAYS 16
 #define ZONE 10             /* height of the blocked strip on other displays */
-#define CORNER 1            /* bottom corner size, left usable for hot corners */
 #define MARKER 0xF17ED0C    /* tags our own synthetic mouse events */
 
 #define APPROACH_STEPS 8    /* pointer moves towards the edge ... */
@@ -44,7 +43,6 @@ typedef struct {
 
 static Layout layout;
 static CFMachPortRef tap;
-static bool corner_seen;
 
 static struct {
     CFRunLoopTimerRef timer;    /* non-NULL while the Dock is being moved */
@@ -212,13 +210,6 @@ static const Display *blocked_display(const Layout *l, CGPoint p)
     return NULL;
 }
 
-static bool in_corner(const Display *d, CGPoint p)
-{
-    return p.y >= CGRectGetMaxY(d->frame) - CORNER - 1 &&
-           (p.x < CGRectGetMinX(d->frame) + CORNER ||
-            p.x >= CGRectGetMaxX(d->frame) - CORNER - 1);
-}
-
 /* Which display a bottom Dock belongs to. A hidden Dock sits just below it. */
 static CGDirectDisplayID display_of_dock(const Layout *l, CGRect dock)
 {
@@ -336,16 +327,7 @@ static CGEventRef on_event(CGEventTapProxy proxy, CGEventType type, CGEventRef e
         return CGEventGetIntegerValueField(event, kCGEventSourceUserData) == MARKER ? event : NULL;
     if (!layout.bottom)
         return event;
-    CGPoint p = CGEventGetLocation(event);
-    const Display *d = blocked_display(&layout, p);
-    bool corner = d && in_corner(d, p);
-    if (corner && !corner_seen) {
-        corner_seen = true;     /* let one event through for the hot corner */
-        return event;
-    }
-    if (!corner)
-        corner_seen = false;
-    return d ? NULL : event;
+    return blocked_display(&layout, CGEventGetLocation(event)) ? NULL : event;
 }
 
 static void schedule(const char *reason, double first, double second)

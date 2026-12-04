@@ -37,7 +37,8 @@ Accessibility list and allow it again.
 
 - Only does something with the Dock at the bottom and two or more displays.
 - Drags are not blocked, so dragging to a bottom edge can still move the Dock.
-- One event is let through in each bottom corner so hot corners can fire.
+- Bottom hot corners on non-primary displays do not work: mouse moves there are
+  dropped like anywhere else along the edge.
 
 ## Credit
 
