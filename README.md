@@ -1,7 +1,7 @@
 # fixedock
 
 Keeps the macOS Dock on the primary display.
-Required Xcode CLI Tools.
+Requires Xcode CLI Tools.
 
 ## Usage
 
