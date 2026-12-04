@@ -301,8 +301,12 @@ static void move_dock_to_primary(void)
     if (!primary)
         return;
     CGRect dock;
-    if (dock_frame(&dock) && display_of_dock(&layout, dock) == layout.primary)
+    CGDirectDisplayID current =
+        dock_frame(&dock) ? display_of_dock(&layout, dock) : kCGNullDirectDisplay;
+    if (current == layout.primary)
         return;
+    if (current == kCGNullDirectDisplay)    /* e.g. an OS upgrade changed the Dock */
+        say("warning: cannot tell which display the Dock is on, assuming it needs moving");
     if (!free_edge_x(&layout, primary, &move.x)) {
         say("cannot move the Dock: the primary display has no free bottom edge");
         return;
