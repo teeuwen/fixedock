@@ -5,18 +5,14 @@ Requires Xcode CLI Tools.
 
 ## Usage
 
-```bash
+```shell
 make install
 ```
 
 Then allow fixedock under System Settings > Privacy & Security > Accessibility.
 
-```bash
+```shell
 ./fixedock status
-```
-
-```bash
-make uninstall
 ```
 
 `install` copies the binary to `~/Library/Application Support/fixedock`.
