@@ -78,6 +78,24 @@ static void die(const char *what)
     exit(1);
 }
 
+/* Runs a command and returns its exit status, or -1. */
+static int execute(char *const argv[], bool quiet)
+{
+    posix_spawn_file_actions_t actions;
+    posix_spawn_file_actions_init(&actions);
+    if (quiet) {
+        posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
+        posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+    }
+    pid_t pid;
+    int status = -1;
+    if (posix_spawn(&pid, argv[0], &actions, NULL, argv, environ) == 0 &&
+        waitpid(pid, &status, 0) == pid)
+        status = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+    posix_spawn_file_actions_destroy(&actions);
+    return status;
+}
+
 /* --- queries ------------------------------------------------------------- */
 
 static bool dock_at_bottom(void)
@@ -388,6 +406,10 @@ static void executable_path(char *path)
         die("cannot find my own executable");
 }
 
+/*
+ * A process that started without the permission may only get it once restarted.
+ * So ask fresh processes, and start over as soon as one of them has it.
+ */
 static void wait_for_permission(void)
 {
     if (AXIsProcessTrusted())
@@ -401,9 +423,14 @@ static void wait_for_permission(void)
         &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
     AXIsProcessTrustedWithOptions(options);
     CFRelease(options);
-    while (!AXIsProcessTrusted())
-        sleep(3);
-    say("permission granted");
+    char *check[] = {path, "trusted", NULL};
+    do
+        sleep(2);
+    while (execute(check, true) != 0);
+    say("permission granted, restarting");
+    char *again[] = {path, "run", NULL};
+    execv(path, again);
+    die("could not restart");
 }
 
 static int run(void)
@@ -450,19 +477,7 @@ static Paths paths(void)
 static int launchctl(const char *verb, const char *first, const char *second, bool quiet)
 {
     char *argv[] = {LAUNCHCTL, (char *)verb, (char *)first, (char *)second, NULL};
-    posix_spawn_file_actions_t actions;
-    posix_spawn_file_actions_init(&actions);
-    if (quiet) {
-        posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
-        posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
-    }
-    pid_t pid;
-    int status = -1;
-    if (posix_spawn(&pid, LAUNCHCTL, &actions, NULL, argv, environ) == 0 &&
-        waitpid(pid, &status, 0) == pid)
-        status = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-    posix_spawn_file_actions_destroy(&actions);
-    return status;
+    return execute(argv, quiet);
 }
 
 static void service_name(char *name, size_t size)
@@ -619,6 +634,8 @@ int main(int argc, char **argv)
             return uninstall();
         if (strcmp(argv[1], "status") == 0)
             return status();
+        if (strcmp(argv[1], "trusted") == 0)     /* used by wait_for_permission */
+            return AXIsProcessTrusted() ? 0 : 1;
     }
     fprintf(stderr, "usage: fixedock install | uninstall | status | run\n");
     return 2;
